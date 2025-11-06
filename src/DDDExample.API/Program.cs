@@ -14,6 +14,10 @@ using DDDExample.Middleware;
 using DDDExample.Infrastructure.Persistence.MongoDB;
 using DDDExample.Infrastructure.Repositories.MongoDB;
 using DDDExample.Domain.Repositories;
+using DDDExample.Domain.Models;
+using DDDExample.Application.Services;
+using DDDExample.API.HealthChecks;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -66,6 +70,17 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<IProductService, ProductService>();
 builder.Services.AddScoped<ICategoryService, CategoryService>();
 
+// Configuración de métricas de memoria
+builder.Services.Configure<MemoryMetricsSettings>(
+    builder.Configuration.GetSection("MemoryMetrics"));
+
+// Registrar el servicio de métricas
+builder.Services.AddHostedService<MemoryMetricsService>();
+
+// Configurar health checks
+builder.Services.AddHealthChecks()
+    .AddCheck<MemoryHealthCheck>("memory_health");
+
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
@@ -108,5 +123,32 @@ app.UseRouting();
 app.UseAuthorization();
 
 app.MapControllers();
+
+// Mapear el endpoint de health check
+app.MapHealthChecks("/health", new HealthCheckOptions
+{
+    ResponseWriter = async (context, report) =>
+    {
+        context.Response.ContentType = "application/json";
+        var result = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            status = report.Status.ToString(),
+            checks = report.Entries.Select(e => new
+            {
+                name = e.Key,
+                status = e.Value.Status.ToString(),
+                description = e.Value.Description,
+                data = e.Value.Data
+            })
+        });
+        await context.Response.WriteAsync(result);
+    }
+});
+
+// Endpoint específico para métricas de memoria
+app.MapHealthChecks("/health/memory", new HealthCheckOptions
+{
+    Predicate = check => check.Name == "memory_health"
+});
 
 app.Run();
