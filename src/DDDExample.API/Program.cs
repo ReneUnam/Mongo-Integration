@@ -29,7 +29,9 @@ if (string.IsNullOrEmpty(mongoDbSettings?.ConnectionString))
 }
 builder.Services.Configure<MongoDbSettings>(builder.Configuration.GetSection("MongoDBSettings"));
 
+// Repositorios de MongoDB
 builder.Services.AddSingleton<IResponseTimeLogRepository, MongoResponseTimeLogRepository>();
+builder.Services.AddSingleton<IMemoryMetricsRepository, DDDExample.Infrastructure.Persistence.MongoDB.Repositories.MemoryMetricsRepository>();
 
 builder.Services.AddResponseTimeMiddleware(options =>
 {

@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using DDDExample.Domain.Entities;
+using DDDExample.Domain.Models;
 using DDDExample.Domain.Repositories;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace DDDExample.API.Controllers
 {
@@ -13,10 +16,17 @@ namespace DDDExample.API.Controllers
     public class MetricsController : ControllerBase
     {
         private readonly IResponseTimeLogRepository _logRepository;
+        private readonly IMemoryMetricsRepository _memoryMetricsRepository;
+        private readonly IOptions<MemoryMetricsSettings> _memorySettings;
 
-        public MetricsController(IResponseTimeLogRepository logRepository)
+        public MetricsController(
+            IResponseTimeLogRepository logRepository,
+            IMemoryMetricsRepository memoryMetricsRepository,
+            IOptions<MemoryMetricsSettings> memorySettings)
         {
             _logRepository = logRepository;
+            _memoryMetricsRepository = memoryMetricsRepository;
+            _memorySettings = memorySettings;
         }
 
         /// <summary>
@@ -90,6 +100,82 @@ namespace DDDExample.API.Controllers
             int k = (int)n;
             double d = n - k;
             return sequence[k - 1] + d * (sequence[k] - sequence[k - 1]);
+        }
+
+        /// <summary>
+        /// Get memory metrics with optional filtering
+        /// </summary>
+        [HttpGet("memory")]
+        public async Task<ActionResult<IEnumerable<MemoryMetric>>> GetMemoryMetrics(
+            [FromQuery] DateTime? startDate = null,
+            [FromQuery] DateTime? endDate = null,
+            [FromQuery] string status = null,
+            [FromQuery] int limit = 100)
+        {
+            var metrics = await _memoryMetricsRepository.GetRecentMetricsAsync(limit);
+            
+            // Aplicar filtros
+            if (startDate.HasValue)
+                metrics = metrics.Where(m => m.Timestamp >= startDate.Value);
+                
+            if (endDate.HasValue)
+                metrics = metrics.Where(m => m.Timestamp <= endDate.Value);
+                
+            if (!string.IsNullOrEmpty(status))
+                metrics = metrics.Where(m => m.Status.Equals(status, StringComparison.OrdinalIgnoreCase));
+            
+            return Ok(metrics);
+        }
+
+        /// <summary>
+        /// Get memory usage statistics
+        /// </summary>
+        [HttpGet("memory/stats")]
+        public async Task<ActionResult<object>> GetMemoryStats(
+            [FromQuery] DateTime? startDate = null,
+            [FromQuery] DateTime? endDate = null)
+        {
+            var metrics = (await _memoryMetricsRepository.GetRecentMetricsAsync(1000)).AsQueryable();
+            
+            if (startDate.HasValue)
+                metrics = metrics.Where(m => m.Timestamp >= startDate.Value);
+                
+            if (endDate.HasValue)
+                metrics = metrics.Where(m => m.Timestamp <= endDate.Value);
+            
+            var memoryMetrics = metrics.ToList();
+            
+            if (!memoryMetrics.Any())
+                return Ok(new { count = 0 });
+                
+            var processMemory = memoryMetrics.Select(x => x.ProcessMemoryMB).ToList();
+            var gcMemory = memoryMetrics.Select(x => x.GCMemoryMB).ToList();
+            var cpuUsage = memoryMetrics.Select(x => x.CpuUsage).ToList();
+            
+            return Ok(new
+            {
+                count = memoryMetrics.Count,
+                processMemory = new {
+                    average = processMemory.Average(),
+                    min = processMemory.Min(),
+                    max = processMemory.Max(),
+                    warningThreshold = _memorySettings.Value.WarningThresholdMB,
+                    criticalThreshold = _memorySettings.Value.CriticalThresholdMB
+                },
+                gcMemory = new {
+                    average = gcMemory.Average(),
+                    min = gcMemory.Min(),
+                    max = gcMemory.Max()
+                },
+                cpuUsage = new {
+                    average = cpuUsage.Average(),
+                    min = cpuUsage.Min(),
+                    max = cpuUsage.Max()
+                },
+                statusCounts = memoryMetrics
+                    .GroupBy(m => m.Status)
+                    .ToDictionary(g => g.Key, g => g.Count())
+            });
         }
     }
 }

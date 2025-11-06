@@ -9,7 +9,7 @@ namespace DDDExample.Infrastructure.Persistence.MongoDB;
 
 public class MongoDbContext
 {
-    private readonly IMongoDatabase _database;
+    public IMongoDatabase Database { get; }
     private readonly ILogger<MongoMigrationRunner>? _logger;
 
     public MongoDbContext(IOptions<MongoDbSettings> settings)
@@ -22,17 +22,17 @@ public class MongoDbContext
         ILogger<MongoMigrationRunner>? logger)
     {
         var client = new MongoClient(settings.Value.ConnectionString);
-        _database = client.GetDatabase(settings.Value.DatabaseName);
+        Database = client.GetDatabase(settings.Value.DatabaseName);
         _logger = logger;
         
         if (_logger != null)
         {
-            var migrationRunner = new MongoMigrationRunner(_database, _logger);
+            var migrationRunner = new MongoMigrationRunner(Database, _logger);
             migrationRunner.RunMigrations().GetAwaiter().GetResult();
         }
     }
 
-    public IMongoCollection<Category> Categories => _database.GetCollection<Category>("Categories");
+    public IMongoCollection<Category> Categories => Database.GetCollection<Category>("Categories");
 }
 
 public class MongoDbSettings

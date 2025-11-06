@@ -3,6 +3,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using DDDExample.Domain.Models;
+using DDDExample.Domain.Repositories;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,13 +14,16 @@ namespace DDDExample.Application.Services
     {
         private readonly ILogger<MemoryMetricsService> _logger;
         private readonly MemoryMetricsSettings _settings;
+        private readonly IMemoryMetricsRepository _metricsRepository;
 
         public MemoryMetricsService(
             ILogger<MemoryMetricsService> logger,
-            IOptions<MemoryMetricsSettings> settings)
+            IOptions<MemoryMetricsSettings> settings,
+            IMemoryMetricsRepository metricsRepository)
         {
             _logger = logger;
             _settings = settings.Value;
+            _metricsRepository = metricsRepository;
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -35,11 +39,27 @@ namespace DDDExample.Application.Services
                     var gcMemory = GC.GetTotalMemory(forceFullCollection: false) / 1024 / 1024;
                     var cpuUsage = await GetCpuUsage();
 
+                    var status = memoryMB >= _settings.CriticalThresholdMB 
+                        ? "Critical" 
+                        : memoryMB >= _settings.WarningThresholdMB 
+                            ? "Warning" 
+                            : "Normal";
+
                     _logger.LogInformation(
-                        "Uso de memoria - Proceso: {ProcessMemory} MB, GC: {GCMemory} MB, CPU: {CpuUsage}%",
+                        "Uso de memoria - Proceso: {ProcessMemory} MB, GC: {GCMemory} MB, CPU: {CpuUsage}%, Status: {Status}",
                         memoryMB,
                         gcMemory,
-                        cpuUsage);
+                        cpuUsage,
+                        status);
+
+                    // Guardar métricas en MongoDB
+                    await _metricsRepository.AddAsync(new MemoryMetric
+                    {
+                        ProcessMemoryMB = memoryMB,
+                        GCMemoryMB = gcMemory,
+                        CpuUsage = cpuUsage,
+                        Status = status
+                    });
                 }
                 catch (Exception ex)
                 {
