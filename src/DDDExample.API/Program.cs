@@ -10,10 +10,16 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System;
+using DDDExample.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
+builder.Services.AddResponseTimeMiddleware(options =>
+{
+    options.ThresholdMs = 500; 
+    options.LogSlowRequests = true;
+});
+
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
@@ -21,7 +27,6 @@ builder.Services.AddControllers()
         options.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
     });
 
-// Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
@@ -41,19 +46,15 @@ builder.Services.AddSwaggerGen(options =>
     }
 });
 
-// Add AutoMapper
 builder.Services.AddAutoMapper(typeof(MappingProfile));
 
-// Add infrastructure services
 builder.Services.AddInfrastructure(builder.Configuration);
 
-// Register application services
 builder.Services.AddScoped<IProductService, ProductService>();
 builder.Services.AddScoped<ICategoryService, CategoryService>();
 
 var app = builder.Build();
 
-// Apply database migrations
 using (var scope = app.Services.CreateScope())
 {
     var services = scope.ServiceProvider;
@@ -61,7 +62,6 @@ using (var scope = app.Services.CreateScope())
     {
         var context = services.GetRequiredService<ApplicationDbContext>();
         
-        // Apply pending migrations
         if (context.Database.GetPendingMigrations().Any())
         {
             Console.WriteLine("Aplicando migraciones pendientes...");
@@ -76,7 +76,6 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
-// Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -88,6 +87,9 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+app.UseResponseTimeMiddleware();
+
 app.UseRouting();
 
 app.UseAuthorization();
