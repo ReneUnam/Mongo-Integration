@@ -1,8 +1,10 @@
+using System;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
-using System;
+using DDDExample.Domain.Entities;
+using DDDExample.Domain.Repositories;
 
 namespace DDDExample.Middleware
 {
@@ -10,17 +12,20 @@ namespace DDDExample.Middleware
     {
         private readonly RequestDelegate _next;
         private readonly ILogger<ResponseTimeMiddleware> _logger;
+        private readonly IResponseTimeLogRepository _logRepository;
         private readonly long _thresholdMs;
         private readonly bool _logSlowRequests;
 
         public ResponseTimeMiddleware(
             RequestDelegate next, 
             ILogger<ResponseTimeMiddleware> logger,
+            IResponseTimeLogRepository logRepository,
             long thresholdMs = 500,
             bool logSlowRequests = true)
         {
             _next = next;
             _logger = logger;
+            _logRepository = logRepository;
             _thresholdMs = thresholdMs;
             _logSlowRequests = logSlowRequests;
         }
@@ -51,21 +56,43 @@ namespace DDDExample.Middleware
                 
                 watch.Stop();
                 var responseTime = watch.ElapsedMilliseconds;
-                
-                if (_logSlowRequests && responseTime > _thresholdMs)
+                var isSlow = responseTime > _thresholdMs;
+
+                if (_logSlowRequests && isSlow)
                 {
-                    _logger.LogWarning("Request {Method} {Path} took {ResponseTime}ms (Threshold: {Threshold}ms)",
-                        context.Request.Method,
-                        context.Request.Path,
-                        responseTime,
-                        _thresholdMs);
+                    _logger.LogWarning($"Slow Request Detected: {context.Request.Method} {context.Request.Path} took {responseTime}ms");
                 }
                 else
                 {
-                    _logger.LogDebug("Request {Method} {Path} took {ResponseTime}ms",
-                        context.Request.Method,
-                        context.Request.Path,
-                        responseTime);
+                    _logger.LogInformation($"Request: {context.Request.Method} {context.Request.Path} - {responseTime}ms");
+                }
+
+                try
+                {
+                    var logEntry = new ResponseTimeLog
+                    {
+                        Path = context.Request.Path,
+                        Method = context.Request.Method,
+                        QueryString = context.Request.QueryString.Value,
+                        DurationMs = responseTime,
+                        StatusCode = context.Response.StatusCode,
+                        ClientIp = context.Connection.RemoteIpAddress?.ToString(),
+                        UserAgent = context.Request.Headers["User-Agent"],
+                        IsSlowRequest = isSlow,
+                        Timestamp = DateTime.UtcNow
+                    };
+
+                    _ = _logRepository.AddAsync(logEntry).ContinueWith(t => 
+                    {
+                        if (t.IsFaulted)
+                        {
+                            _logger.LogError(t.Exception, "Failed to log response time to MongoDB");
+                        }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error logging response time");
                 }
             }
             catch (Exception ex)

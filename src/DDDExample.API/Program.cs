@@ -11,8 +11,21 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System;
 using DDDExample.Middleware;
+using DDDExample.Infrastructure.Persistence.MongoDB;
+using DDDExample.Infrastructure.Repositories.MongoDB;
+using DDDExample.Domain.Repositories;
 
 var builder = WebApplication.CreateBuilder(args);
+
+
+var mongoDbSettings = builder.Configuration.GetSection("MongoDBSettings").Get<MongoDbSettings>();
+if (string.IsNullOrEmpty(mongoDbSettings?.ConnectionString))
+{
+    throw new InvalidOperationException("MongoDB connection string is not configured. Please check your appsettings.json file.");
+}
+builder.Services.Configure<MongoDbSettings>(builder.Configuration.GetSection("MongoDBSettings"));
+
+builder.Services.AddSingleton<IResponseTimeLogRepository, MongoResponseTimeLogRepository>();
 
 builder.Services.AddResponseTimeMiddleware(options =>
 {

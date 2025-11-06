@@ -25,7 +25,6 @@ public class MongoDbContext
         _database = client.GetDatabase(settings.Value.DatabaseName);
         _logger = logger;
         
-        // Run migrations if logger is available (not available in some contexts like design-time)
         if (_logger != null)
         {
             var migrationRunner = new MongoMigrationRunner(_database, _logger);
